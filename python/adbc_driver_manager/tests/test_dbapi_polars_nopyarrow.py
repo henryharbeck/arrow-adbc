@@ -23,6 +23,7 @@ import polars.testing
 import pytest
 
 from adbc_driver_manager import dbapi
+from adbc_driver_sqlite.dbapi import connect
 
 pytestmark = pytest.mark.pyarrowless
 
@@ -41,7 +42,8 @@ def no_pyarrow() -> None:
 
 @pytest.fixture
 def sqlite() -> typing.Generator[dbapi.Connection, None, None]:
-    with dbapi.connect(driver="adbc_driver_sqlite") as conn:
+    # with dbapi.connect(driver="adbc_driver_sqlite") as conn:
+    with connect() as conn:
         yield conn
 
 

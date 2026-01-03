@@ -17,13 +17,12 @@
 
 # NOTE: generated with mypy's stubgen, then hand-edited to fix things
 
-import typing_extensions
-from typing import Any, ClassVar, List, Literal, Optional, Tuple, Union
-
-from typing import overload
 import enum
 import pathlib
 import typing
+from typing import Any, List, Optional, Tuple, Union
+
+import typing_extensions
 
 INGEST_OPTION_MODE: str
 INGEST_OPTION_MODE_APPEND: str

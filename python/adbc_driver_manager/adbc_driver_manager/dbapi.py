@@ -46,16 +46,17 @@ import threading
 import time
 import typing
 import warnings
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
-try:
-    import pyarrow
-    import pyarrow.dataset
-except ImportError:
-    _has_pyarrow = False
-else:
-    _has_pyarrow = True
-    from . import _reader
+# try:
+#     import pyarrow
+#     import pyarrow.dataset
+# except ImportError:
+#     _has_pyarrow = False
+# else:
+#     _has_pyarrow = True
+#     from . import _reader
+from contextlib import suppress
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import adbc_driver_manager
 
@@ -63,10 +64,74 @@ from . import _dbapi_backend, _lib
 from ._lib import _blocking_call
 
 if typing.TYPE_CHECKING:
-    import pandas
-    import polars
-    import pyarrow
     from typing_extensions import CapsuleType, Self
+
+    # Prefer PyArrow or Polars based on what mypy can actually import
+    with suppress(ImportError):
+        from ._dbapi_backend import (
+            _PyArrowBackend as _DefaultBackend,  # type: ignore[attr-defined]
+        )
+    if "_DefaultBackendClass" not in locals():
+        with suppress(ImportError):
+            from ._dbapi_backend import (
+                _PolarsBackend as _DefaultBackend,  # type: ignore[attr-defined]
+            )
+    if "_DefaultBackendClass" not in locals():
+        from ._dbapi_backend import DbapiBackend as _DefaultBackend
+else:
+    # Runtime placeholder; real instance still selected by default_backend()
+    from ._dbapi_backend import DbapiBackend as _DefaultBackend
+
+"""
+if typing.TYPE_CHECKING:
+    import importlib.util
+
+    # import pandas
+    # import pyarrow
+
+    # import polars
+    # Decide which BACKEND CLASS to alias for typing only.
+    # Order here defines your *typing* default preference.
+
+    _DefaultBackendClassSelected = False
+
+    if importlib.util.find_spec("polars") is not None:
+        from ._dbapi_backend import _PolarsBackend as _DefaultBackend
+
+        _DefaultBackendClassSelected = True
+
+    if (not _DefaultBackendClassSelected) and importlib.util.find_spec(
+        "pyarrow"
+    ) is not None:
+        from ._dbapi_backend import _PyArrowBackend as _DefaultBackend
+
+        _DefaultBackendClassSelected = True
+
+    if not _DefaultBackendClassSelected:
+        from ._dbapi_backend import DbapiBackend as _DefaultBackend
+
+    # # Keep PyArrow at the end so it stays default
+    # try:
+    #     from ._dbapi_backend import _PolarsBackend as _DefaultBackend
+    # except ImportError:
+    #     # print("polars backend failed")
+    #     pass
+    # try:
+    #     from ._dbapi_backend import _PyArrowBackend as _DefaultBackend
+    # except ImportError:
+    #     # ("pyarrow backend failed")
+    #     pass
+    # try:
+    #     from ._dbapi_backend import DbapiBackend as _DefaultBackend
+    # except ImportError:
+    #     # print("default backend import error")
+    #     pass
+
+# Runtime placeholder
+else:
+    _DefaultBackend = _dbapi_backend.default_backend()
+"""
+
 
 # ----------------------------------------------------------
 # Globals
@@ -125,6 +190,9 @@ def TimeFromTicks(ticks: int) -> Time:
 def TimestampFromTicks(ticks: int) -> Timestamp:
     """Construct a timestamp value from a count of seconds."""
     return Timestamp(*time.localtime(ticks)[:6])
+
+
+BackendT = typing.TypeVar("BackendT", bound=_dbapi_backend.DbapiBackend, covariant=True)
 
 
 class _TypeSet(frozenset):
@@ -188,7 +256,7 @@ def connect(
     db_kwargs: Optional[Dict[str, Union[str, pathlib.Path]]] = None,
     conn_kwargs: Optional[Dict[str, str]] = None,
     autocommit=False,
-) -> "Connection":
+) -> "Connection[_DefaultBackend]":
     """
     Connect to a database via ADBC.
 
@@ -209,8 +277,8 @@ def connect(
         Key-value parameters to pass to the driver to initialize the
         connection.
     autocommit
-        Whether to enable autocommit.  For compliance with DB-API,
-        this is disabled by default.  A warning will be emitted if it
+        Whether to enable autocommit. For compliance with DB-API,
+        this is disabled by default. A warning will be emitted if it
         cannot be disabled.
     """
     db = None
@@ -278,7 +346,7 @@ class _SharedDatabase(_Closeable):
             self._db.close()
 
 
-class Connection(_Closeable):
+class Connection(_Closeable, typing.Generic[BackendT]):
     """
     A DB-API 2.0 (PEP 249) connection.
 
@@ -309,7 +377,7 @@ class Connection(_Closeable):
         if backend is None:
             backend = _dbapi_backend.default_backend()
 
-        self._backend = backend
+        self._backend: BackendT = typing.cast(BackendT, backend)
         self._closed = False
         if isinstance(db, _SharedDatabase):
             self._db = db.clone()
@@ -327,8 +395,7 @@ class Connection(_Closeable):
             except _lib.NotSupportedError:
                 self._commit_supported = False
                 warnings.warn(
-                    "Cannot disable autocommit; "
-                    "conn will not be DB-API 2.0 compliant",
+                    "Cannot disable autocommit; conn will not be DB-API 2.0 compliant",
                     category=Warning,
                 )
                 self._autocommit = True
@@ -361,7 +428,7 @@ class Connection(_Closeable):
         self,
         *,
         adbc_stmt_kwargs: Optional[Dict[str, Any]] = None,
-    ) -> "Cursor":
+    ) -> "Cursor[BackendT]":
         """
         Create a new cursor for querying the database.
 
@@ -485,6 +552,22 @@ class Connection(_Closeable):
         )
         return self._backend.import_array_stream(handle)
 
+    @typing.overload
+    def adbc_get_table_schema(
+        self: "Connection[_dbapi_backend._PyArrowBackend]",
+        table_name: str,
+        *,
+        catalog_filter: Optional[str] = None,
+        db_schema_filter: Optional[str] = None,
+    ) -> "pyarrow.Schema": ...
+    @typing.overload
+    def adbc_get_table_schema(
+        self: "Connection[_dbapi_backend._PolarsBackend]",
+        table_name: str,
+        *,
+        catalog_filter: Optional[str] = None,
+        db_schema_filter: Optional[str] = None,
+    ) -> "polars.Schema": ...
     def adbc_get_table_schema(
         self,
         table_name: str,
@@ -597,7 +680,7 @@ class Connection(_Closeable):
         return self._db._db
 
 
-class Cursor(_Closeable):
+class Cursor(_Closeable, typing.Generic[BackendT]):
     """
     A DB-API 2.0 (PEP 249) cursor.
 

@@ -129,6 +129,9 @@ class _NoOpBackend(DbapiBackend):
         return handle
 
 
+_ALL_BACKENDS.append(_NoOpBackend())
+
+
 def param_iterable_to_dict(parameters: typing.Any) -> typing.Tuple[dict, bool]:
     bind_by_name = False
     cols = {}
@@ -151,8 +154,6 @@ def param_iterable_to_dict(parameters: typing.Any) -> typing.Tuple[dict, bool]:
                 cols[str(col_idx)].append(v)
     return cols, bind_by_name
 
-
-_ALL_BACKENDS.append(_NoOpBackend())
 
 try:
     import polars
@@ -227,6 +228,5 @@ try:
             return pyarrow.schema(handle)
 
     _ALL_BACKENDS.append(_PyArrowBackend())
-
 except ImportError:
     pass

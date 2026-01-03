@@ -87,6 +87,7 @@ site/
 dist/
 .hypothesis/
 repaired_wheels/
+.venv
 
 # R files
 **/.Rproj.user

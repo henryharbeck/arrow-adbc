@@ -15,16 +15,16 @@
 # specific language governing permissions and limitations
 # under the License.
 
-Cython
-importlib-resources
+# Cython
+# importlib-resources
 # libxml2 broke ABI compatibility
 # https://github.com/conda-forge/arrow-cpp-feedstock/issues/1740
-libxml2 <2.14.0
+# libxml2 <2.14.0
 # nodejs is required by pyright
-nodejs >=13.0.0
+# nodejs >=13.0.0
 pandas
 pip
-pyarrow-all
+pyarrow
 pyright
 pytest
 setuptools
@@ -32,4 +32,4 @@ setuptools
 # For integration testing
 polars
 protobuf
-python-duckdb
+duckdb
